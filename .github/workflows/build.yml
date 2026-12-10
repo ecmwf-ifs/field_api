@@ -1,5 +1,8 @@
 name: build
 
+permissions:
+  contents: read
+
 # Controls when the action will run
 on:
 
@@ -165,33 +168,27 @@ jobs:
         sudo apt-get install -y clang-22 flang-22 libomp-22-dev
         echo "CACHE_SUFFIX=${CACHE_SUFFIX}-llvm_flang_22-mpi_${{ matrix.openmpi_version }}" >> $GITHUB_ENV
 
-    - name: Cache Dependencies
+    - name: Restore Dependencies Cache
       # There seems to be a problem with cached NVHPC dependencies, leading to SIGILL perhaps due to slightly different architectures
+      # The cache is saved at the end of the job, also if the job failed.
       if: matrix.caching
       id: deps-cache
-      uses: pat-s/always-upload-cache@v2.1.5
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ env.DEPS_DIR }}
         key: deps-${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.build_type }}-${{ env.CACHE_SUFFIX }}
 
     # Free up disk space for nvhpc
+    # Only for GitHub-hosted (ephemeral) Ubuntu runners; fixed paths only.
     - name: Free Disk Space (Ubuntu)
-      uses: jlumbroso/free-disk-space@main
       if: contains( matrix.compiler, 'nvhpc' )
       continue-on-error: true
-      with:
-        # this might remove tools that are actually needed,
-        # if set to "true" but frees about 6 GB
-        tool-cache: false
-
-        # all of these default to true, but feel free to set to
-        # "false" if necessary for your workflow
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
-        docker-images: true
-        swap-storage: true
+      run: |
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+        sudo docker image prune --all --force
+        sudo swapoff -a
+        sudo rm -f /mnt/swapfile
+        df -h /
 
     - name: Install NVHPC compiler
       if: contains( matrix.compiler, 'nvhpc' )
@@ -290,3 +287,12 @@ jobs:
           ecmwf-ifs/fiat: "-DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -G Ninja -DENABLE_TESTS=OFF ${{ matrix.cmake_options}}"
         cmake_options: "-DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.cmake_options }} -G Ninja -DENABLE_ACC=OFF -DENABLE_MPI=ON -DENABLE_IO_PARALLEL=ON -DENABLE_GET_VIEW_ABORT=${{ matrix.get_view_abort }} -DENABLE_DELAYED=${{ matrix.delayed }} -DENABLE_GUARD_0_SIZE=${{ matrix.delayed }} ${{matrix.cmake_options}}"
         ctest_options: "${{ matrix.ctest_options }}"
+
+    - name: Save Dependencies Cache
+      # Replaces always-upload-cache: also save after a failed build, but
+      # not if cancelled; reuse the key computed before CACHE_SUFFIX changed.
+      if: ${{ !cancelled() && matrix.caching && steps.deps-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ env.DEPS_DIR }}
+        key: ${{ steps.deps-cache.outputs.cache-primary-key }}
