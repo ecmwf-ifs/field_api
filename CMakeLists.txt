@@ -165,11 +165,11 @@ foreach(prec ${precisions})
   target_link_options( ${LIBNAME}_${prec} PUBLIC $<${HAVE_CUDA}:-cuda> )
 
   if( HAVE_ACC AND CMAKE_Fortran_COMPILER_ID MATCHES "PGI|NVHPC")
-     target_link_options( ${LIBNAME}_${prec} INTERFACE SHELL:${OpenACC_Fortran_FLAGS} )
+     target_link_options( ${LIBNAME}_${prec} PUBLIC SHELL:${OpenACC_Fortran_FLAGS} )
   endif()
 
   if( HAVE_OMP_OFFLOAD )
-     target_link_options( ${LIBNAME}_${prec} INTERFACE SHELL:${OpenMP_Fortran_FLAGS} )
+     target_link_options( ${LIBNAME}_${prec} PUBLIC SHELL:${OpenMP_Fortran_FLAGS} )
   endif()
 
   # export target usage interface
